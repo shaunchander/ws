@@ -187,7 +187,7 @@ export const serve = Effect.gen(function* () {
     revive: async (b) => doing(start(need(b, "ws"), {})),
     close: async (b) => doing(windDown(need(b, "ws"))),
     tell: async (b) => doing(tell(need(b, "ws"), need(b, "message"))),
-    resolve: async (b) => doing(resolveEscalation(need(b, "id"), need(b, "answer"))),
+    resolve: async (b) => doing(resolveEscalation(need(b, "id"), need(b, "answer"), true)),
     open: async (b) => doing(showAgent(need(b, "ws"), need(b, "terminal"))),
   };
   // The page gives up on states after 6 seconds and asks again: a hung runtime must not collect one call per try.

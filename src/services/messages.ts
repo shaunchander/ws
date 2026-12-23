@@ -91,9 +91,12 @@ export const windDown = Effect.fnUntraced(function* (ref: string) {
 });
 
 // Works on a closed workstream too: ws done --force can leave a question open.
-export const resolveEscalation = Effect.fnUntraced(function* (id: string, answer: string) {
+// The dashboard passes `fromPage`: it runs under the terminal that started it, which may be the supervisor's.
+export const resolveEscalation = Effect.fnUntraced(function* (id: string, answer: string, fromPage = false) {
   if (!answer.trim()) yield* fail("an answer cannot be empty");
-  const event = (yield* answerEscalation(id, answer)) ?? (yield* fail(`no open escalation ${id}`));
+  const event =
+    (yield* answerEscalation(id, answer)) ??
+    (yield* fail(`no open escalation ${id}: it may be answered already, and ws ls shows what is open`));
   const w = yield* workstream(event.workstream_id);
   const [next] = yield* openEscalations(w.id);
   const state = next ? `Still blocked by #${next.id}.` : "Gates and launches are open again.";
@@ -104,6 +107,15 @@ export const resolveEscalation = Effect.fnUntraced(function* (id: string, answer
       ? `recorded, but ${w.name} is closed: ws reopen it if the answer means more work`
       : `the manager did not get it, but it is in its brief: ws start ${w.name} if it is not running`,
   );
+  // The supervisor was asked to get this answer. If it did not bring it, it would go on asking.
+  // If it misses this, ws ls no longer shows the question.
+  const relay = yield* supervisor;
+  if (fromPage || relay !== (yield* (yield* Adapter).self))
+    yield* notify(
+      relay,
+      `[${w.name}] Escalation #${id} is answered: ${answer}\nDo not ask the user about it again.`,
+      "",
+    );
   return { resolved: Number(id), ...sent };
 });
 

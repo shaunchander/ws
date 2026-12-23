@@ -594,6 +594,25 @@ test("an escalation blocks gates, launches and done until its answer reaches the
   expect((await ws("guide", "manager", "feat")).text).toContain(`#${escalation} ship it? → yes`);
 });
 
+test("the supervisor hears an answer it did not bring, and only then", async () => {
+  machine.me = "sup";
+  machine.live.add("sup");
+  await ws("supervisor");
+  const manager = await planned();
+  const ask = async (q: string) => String((await ws("escalate", "feat", q)).escalation);
+  const told = (id: string) =>
+    sent().filter(([to, text]) => to === "sup" && text.includes(`#${id} is answered`)).length;
+  const own = await ask("blue?");
+  await ws("resolve", own, "yes");
+  expect(told(own)).toBe(0); // it brought this one itself
+  const other = await ask("green?");
+  machine.me = "elsewhere";
+  await ws("resolve", other, "maybe");
+  expect(told(other)).toBe(1);
+  expect(sent().filter(([to]) => to === manager).length).toBe(2);
+  expect(await err("gate", "feat", "plan")).toContain("no checkout feat: use its number");
+});
+
 test("steering is recorded, delivered, and in the brief of a relaunched manager", async () => {
   const manager = await planned();
   expect(await ws("tell", "feat", "use blue")).toEqual({ steer: true, sent_to: manager });
@@ -1288,6 +1307,12 @@ test("the dashboard acts only for its own page, and winding down is the manager'
     machine.live.delete(manager);
     expect((await post("tell", { ws: "feat", message: "hurry" }))[1].warning).toContain("ws start feat");
     expect((await post("revive", { ws: "feat" }))[1].manager.terminal).not.toBe(manager);
+    machine.me = "sup"; // the page runs under the terminal that started it, here the supervisor's
+    machine.live.add("sup");
+    await ws("supervisor");
+    const { escalation } = await ws("escalate", "feat", "ship it?");
+    await post("resolve", { id: String(escalation), answer: "yes" });
+    expect(sent().at(-1)).toEqual(["sup", expect.stringContaining(`#${escalation} is answered: yes`)]);
   } finally {
     stop.abort();
     await served;

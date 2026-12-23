@@ -31,7 +31,7 @@ You talk to the supervisor. It opens a manager for each piece of work, and the m
 - The user merges. Agents never do.
 - `ws set <checkout> --pr none` marks a checkout that ships nothing, such as research: GitHub is not asked.
 - **Work without a repo** has no gates and no workers: its status is `open` until `ws done`. Its manager opens in the PM repo, or else in `scratch/<name>` under the worktrees, and `ws done` keeps that folder. Adding a repo adds the gates. A checkout is always Git, because a review pins a commit, so a prototype that needs a coder or reviewer gets a local repo and `--pr none`.
-- **An open escalation blocks** gates, launches and `done` until `ws resolve` records the user's answer.
+- **An open escalation blocks** gates, launches and `done` until `ws resolve` or the dashboard records the user's answer. The manager gets the answer, and so does the supervisor when it came from someone else, so it stops asking.
 - Each coder launch replaces the last one, so every slice starts clean. A running reviewer is reused.
 - `ws done` stops the workers and marks the manager's tab `[DONE]`. ws never stops a manager, the supervisor or its caller. `--force` closes without the checks.
 

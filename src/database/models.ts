@@ -84,7 +84,7 @@ export const reopenWorkstream = Effect.fnUntraced(function* (ws: number) {
 export const checkout = Effect.fnUntraced(function* (id: string | number) {
   const sql = yield* db;
   const [co] = yield* sql<Checkout>`select * from checkout where id=${id}`;
-  return co ?? (yield* fail(`no checkout ${id}`));
+  return co ?? (yield* fail(`no checkout ${id}: use its number, which ws ls shows after the #`));
 });
 export const checkoutsOf = Effect.fnUntraced(function* (ws: number) {
   const sql = yield* db;
