@@ -1,0 +1,13 @@
+# Example ws settings: a Codex manager and an OpenCode coder, with Claude Code for the rest.
+# Copy to ~/.ws/ws.toml, or run `ws config` to see your current settings.
+# user = "Your Name"
+# branch_prefix = "name"
+
+[agents.manager]
+model = "gpt-6.3-astra"
+command = ["codex", "--no-daemon", "--approve-for-me", "-m", "{model}", "-c", 'model_reasoning_effort="medium"', "-c", "features.hooks=false"]
+
+# OpenCode's TUI has no --model flag, so the model goes in through its config variable.
+[agents.coder]
+model = "opencode/deepseek-v4.1-flash"
+command = ["env", 'OPENCODE_CONFIG_CONTENT={"model":"{model}"}', "opencode", "--auto", "--prompt"]

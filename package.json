@@ -1,0 +1,24 @@
+{
+  "name": "ws",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs coding agents in one fixed shape: user, supervisor, a manager per workstream, a coder and a reviewer per checkout.",
+  "scripts": {
+    "dev": "bun src/main.ts",
+    "test": "bun test ./src/tests/index.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "./build.sh",
+    "format": "bunx prettier@3 --print-width 120 --write \"src/**/*.ts\""
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@effect/sql-sqlite-bun": "4.2.1",
+    "alpinejs": "3.17.6",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  }
+}

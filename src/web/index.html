@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Workstreams</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./theme.css">
+  <script type="module" src="./app.ts"></script>
+</head>
+<body>
+  <main x-data="workstreams" @keydown.window="onKey($event)">
+    <h1 class="unseen">Workstreams</h1>
+    <!-- canvas.ts draws the cards and moves the world. -->
+    <div id="tree" role="group" aria-label="Agents, as a tree on a canvas"><div id="world"><svg id="lines" aria-hidden="true"><path /></svg></div></div>
+    <p class="empty" x-show="!data && !error">Loading…</p>
+
+    <header class="top">
+      <nav class="bar" aria-label="Where you are"><template x-for="n in trail()" :key="n.id"><button type="button" :aria-current="n.id === at ? 'true' : null" @click="go(n.id)" x-text="n.level ? n.name : 'Everyone'"></button></template></nav>
+      <div class="bar">
+        <button type="button" class="needs" x-show="waiting().length" x-cloak @click="help()" aria-keyshortcuts="n" title="N">Who needs me? <b x-text="waiting().length"></b></button>
+        <button type="button" @click="togglePalette()" aria-keyshortcuts="Meta+K Control+K">Search <kbd>⌘K</kbd></button>
+        <button type="button" @click="compose()" aria-keyshortcuts="c">New <kbd>C</kbd></button>
+      </div>
+      <p class="said" role="alert" data-failed="true" x-show="error" x-cloak x-text="`ws: ${error}`"></p>
+      <p class="said" role="alert" data-failed="true" x-show="detailError" x-cloak x-text="`ws: ${detailError}`"></p>
+      <p class="dim note" x-show="data && data.liveness !== 'known'" x-cloak x-text="data?.liveness"></p>
+      <div class="said" :data-failed="failed" x-show="said" x-cloak><span role="status" x-text="said"></span> <button type="button" @click="said = ''">Dismiss</button></div>
+    </header>
+
+    <section class="dock" aria-label="Actions" x-show="ws()" x-cloak>
+      <template x-for="o in chosen() ? [chosen()] : []" :key="o.id">
+        <form class="order" @submit.prevent="sendOrder(o)">
+          <h2 x-text="o.label"></h2>
+          <p class="note" x-show="o.note" x-text="o.note"></p>
+          <textarea x-show="o.ask" :hidden="!o.ask" x-model="draft" :placeholder="o.ask" :aria-label="o.label" :disabled="!!busy" rows="3" @keydown.meta.enter.prevent="$el.form.requestSubmit()" @keydown.ctrl.enter.prevent="$el.form.requestSubmit()"></textarea>
+          <div class="keys"><button type="submit" class="key send" :disabled="!!busy || (!!o.ask && !draft.trim())" x-text="busy === o.path ? 'Sending…' : o.send"></button><button type="button" class="key plain" :disabled="!!busy" @click="openOrder(o.id)">Cancel</button></div>
+        </form>
+      </template>
+      <div class="bar">
+        <template x-for="o in orders()" :key="o.id"><button type="button" :class="o.path === 'resolve' && 'needs'" :aria-pressed="o.id === order" :disabled="!!busy" @click="openOrder(o.id)" x-text="o.label"></button></template>
+        <button type="button" x-show="agent()" :disabled="!!busy" @click="jump()" aria-keyshortcuts="o">Jump in <kbd>O</kbd></button>
+        <button type="button" @click="history()" aria-keyshortcuts="h">History <kbd>H</kbd></button>
+      </div>
+    </section>
+
+    <div class="bar zoom">
+      <button type="button" aria-label="Zoom out" @click="zoomBy(1 / 1.4)">−</button>
+      <button type="button" class="percent" title="Zoom to 100%" @click="actual()" x-text="`${Math.round(zoom * 100)}%`"></button>
+      <button type="button" aria-label="Zoom in" @click="zoomBy(1.4)">+</button>
+      <button type="button" title="Show everyone (0)" @click="go('root')">Fit</button>
+    </div>
+
+    <dialog class="panel" x-ref="panel" aria-label="Workstream history" @mousedown="pressed = $event.target === $el" @click.self="pressed && $el.close()">
+      <div class="sheet-body">
+        <header>
+          <h2 tabindex="-1" autofocus x-text="detail() ? titleOf(detail().workstream) : ws()"></h2>
+          <button type="button" class="key plain" @click="$refs.panel.close()">Close <kbd>Esc</kbd></button>
+        </header>
+        <nav class="keys panes" aria-label="History"><template x-for="[id, label] in PANES" :key="id"><button type="button" class="key plain" :aria-current="pane === id ? 'true' : null" @click="pane = id" x-text="label"></button></template></nav>
+        <template x-for="d in detail() ? [detail()] : []" :key="d.workstream.name">
+          <div class="scroll" x-init="$watch('pane', () => $el.scrollTop = 0)" tabindex="0" role="region" aria-label="Workstream data">
+            <div class="pane" x-show="pane === 'log'">
+              <p class="dim" x-text="d.events.length ? `${d.events.length} events, newest first` : 'Nothing logged yet.'"></p>
+              <ol class="log">
+                <template x-for="e in d.events" :key="e.id">
+                  <li :data-tone="toneOf(e)">
+                    <p class="when"><span aria-hidden="true" x-text="iconOf(e.kind)"></span> <b x-text="nameOf(e.kind)"></b> <span class="dim" x-text="[timeOf(e.at), repoOf(d, e.checkout_id), `#${e.id}`].filter(Boolean).join(' · ')"></span></p>
+                    <p class="note" x-show="e.note" x-text="e.note"></p>
+                    <p class="sha" x-show="e.sha" x-text="e.sha"></p>
+                    <p class="answer" x-show="e.resolved_at" x-text="`Answered ${timeOf(e.resolved_at)}${e.answer ? `: ${e.answer}` : ''}`"></p>
+                    <p class="waiting" x-show="toneOf(e) === 'open'">Waiting for an answer</p>
+                  </li>
+                </template>
+              </ol>
+            </div>
+
+            <div class="pane" x-show="pane === 'data'">
+              <dl class="facts">
+                <template x-for="f in factsOf(d.workstream, ['brief', 'status'])" :key="f.key"><div><dt x-text="f.label"></dt><dd x-text="f.text"></dd></div></template>
+              </dl>
+              <template x-for="c in d.checkouts" :key="c.id">
+                <section class="box">
+                  <h3 x-text="c.repo"></h3>
+                  <dl class="facts">
+                    <template x-for="f in factsOf(c, ['workstream_id', 'repo'])" :key="f.key">
+                      <div><dt x-text="f.label"></dt><dd><a x-show="linkOf(f.text)" :href="linkOf(f.text)" target="_blank" rel="noopener noreferrer" x-text="f.text"></a><span x-show="!linkOf(f.text)" x-text="f.text"></span></dd></div>
+                    </template>
+                  </dl>
+                </section>
+              </template>
+              <template x-for="f in briefOf(d.workstream.brief)" :key="f.key">
+                <section class="box"><h3 x-text="f.label"></h3><template x-for="(line, i) in f.lines" :key="i"><p class="note" x-text="line"></p></template></section>
+              </template>
+              <details class="box"><summary>Raw JSON</summary><pre x-text="pane === 'data' ? JSON.stringify(d, null, 2) : ''"></pre></details>
+            </div>
+          </div>
+        </template>
+      </div>
+    </dialog>
+
+    <dialog class="palette create" x-ref="create" aria-labelledby="create-title" @mousedown="pressed = $event.target === $el" @click.self="pressed && $el.close()">
+      <form class="sheet-body" @submit.prevent="create()">
+        <h2 id="create-title">New workstream</h2>
+        <fieldset :disabled="busy === 'start'">
+        <label>Name <input type="text" autofocus required pattern="[a-z][a-z0-9\-]{0,40}" title="A letter, then lowercase letters, digits and dashes" placeholder="fix-login" autocomplete="off" spellcheck="false" x-model="fresh.name"></label>
+        <label>Mission <textarea rows="2" placeholder="The outcome, in one sentence" x-model="fresh.goal"></textarea></label>
+        <label>Space <select required x-model="fresh.space"><option value="">Where the manager opens</option><template x-for="s in spaces" :key="s"><option :value="s" x-text="s" :selected="s === fresh.space"></option></template></select></label>
+        <label>Client <input type="text" list="clients" placeholder="Optional" autocomplete="off" x-model="fresh.client"></label>
+        <datalist id="clients"><template x-for="c in [...new Set((data?.workstreams ?? []).map((w) => w.client).filter(Boolean))]" :key="c"><option :value="c"></option></template></datalist>
+        <label>Repos <textarea rows="2" placeholder="Optional. Full paths, one per line. Each gets its own worktree." spellcheck="false" x-model="fresh.repos"></textarea></label>
+        </fieldset>
+        <p class="said" role="status" :data-failed="failed" x-text="said"></p>
+        <div class="keys"><button type="submit" class="key" :disabled="!!busy" x-text="busy === 'start' ? 'Launching…' : 'Launch'"></button><button type="button" class="key plain" @click="$refs.create.close()">Cancel</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="palette" x-ref="palette" aria-label="Search and commands" @mousedown="pressed = $event.target === $el" @click.self="pressed && $el.close()">
+      <div class="sheet-body">
+        <input type="text" autofocus placeholder="Search workstreams, repos, tickets…" aria-label="Search workstreams and commands" autocomplete="off" spellcheck="false"
+          role="combobox" aria-expanded="true" aria-controls="commands" aria-autocomplete="list" :aria-activedescendant="commands().length ? `command-${index()}` : null"
+          x-model="query" @input="picked = ''" @keydown.tab.prevent @keydown.down.prevent="pick(1)" @keydown.up.prevent="pick(-1)" @keydown.enter.prevent="run(commands()[index()]?.id)">
+        <ul id="commands" tabindex="-1" @mousedown.prevent role="listbox" aria-label="Results">
+          <template x-for="(c, i) in commands()" :key="c.id">
+            <li role="option" :id="`command-${i}`" :aria-selected="i === index()" @mousemove="picked = c.id" @click="run(c.id)">
+              <span class="truncate" x-text="c.label"></span><span class="dim" x-text="c.hint"></span><kbd x-show="c.keys" x-text="c.keys"></kbd>
+            </li>
+          </template>
+        </ul>
+        <p class="dim" role="status" x-text="commands().length ? '' : 'Nothing matches.'"></p>
+      </div>
+    </dialog>
+  </main>
+</body>
+</html>

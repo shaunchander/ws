@@ -1,0 +1,36 @@
+/* The look, and nothing else: colours, type and corners as shadcn/ui variables.
+   To restyle, replace both blocks with any shadcn theme (:root and .dark), and keep --success, --warning and --overlay, which shadcn does not have. */
+:root {
+  --font-sans: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --radius: 1rem;
+  --background: #f4f6f3;
+  --foreground: #1d2524;
+  --card: #ffffff;
+  --primary: #2563b8;
+  --primary-foreground: #ffffff;
+  --muted-foreground: #5b6765;
+  --accent: #e6edf7;
+  --destructive: #b8242e;
+  --success: #1c7a45;
+  --warning: #a84a00;
+  --border: #c3ccc8;
+  --input: #7d8a86;
+  --ring: #2563b8;
+  --overlay: rgb(0 0 0 / .45);
+}
+.dark {
+  --background: #171b1a;
+  --foreground: #eef3f0;
+  --card: #222827;
+  --primary: #8bbcff;
+  --primary-foreground: #171b1a;
+  --muted-foreground: #a5b2ae;
+  --accent: #2c3a4c;
+  --destructive: #ff8d92;
+  --success: #6fd99b;
+  --warning: #ffb066;
+  --border: #46514e;
+  --input: #84918d;
+  --ring: #8bbcff;
+}
