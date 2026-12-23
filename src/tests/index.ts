@@ -1091,6 +1091,21 @@ test("doctor names each missing piece and its fix", async () => {
   expect((await ws("doctor")).ok).toBe(true);
 });
 
+test("without gh, doctor passes and only a GitHub PR is refused, with the way out", async () => {
+  await planned();
+  await ws("set", "1", "--pr", "https://github.com/a/b/pull/1");
+  machine.on = (cmd) => {
+    if (cmd[0] === "gh") throw new WsError({ message: "cannot run gh: is it installed and on PATH?" });
+    if (cmd[2] === 'command -v "$0"' && cmd.at(-1) === "gh") throw new WsError({ message: "x" });
+  };
+  const gh = (await ws("doctor")).checks.find((c: any) => c.name === "gh");
+  expect(gh).toEqual({ name: "gh", ok: true, detail: "not installed: only needed for GitHub PRs" });
+  expect(await err("gate", "1", "ready")).toContain("install it (https://cli.github.com), run gh auth login");
+  await ws("set", "1", "--pr", "none");
+  await ws("gate", "1", "ready");
+  expect((await ws("done", "feat")).closed).toBe(true);
+});
+
 test("project rows can be listed, set and removed", async () => {
   await ws("project", "set", "acme", "x");
   await ws("project", "set", "acme", "y");

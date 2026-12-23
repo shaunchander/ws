@@ -94,11 +94,15 @@ export const doctor = Effect.gen(function* () {
     yield* check(
       "gh",
       which("gh").pipe(
-        Effect.andThen(
-          sh("gh", "auth", "status").pipe(
-            Effect.as("logged in"),
-            Effect.catch(() => fail("not logged in: gh auth login")),
-          ),
+        Effect.as(true),
+        Effect.catch(() => Effect.succeed(false)),
+        Effect.flatMap((installed) =>
+          installed
+            ? sh("gh", "auth", "status").pipe(
+                Effect.as("logged in"),
+                Effect.catch(() => fail("not logged in: gh auth login")),
+              )
+            : Effect.succeed("not installed: only needed for GitHub PRs"),
         ),
       ),
     ),

@@ -20,7 +20,8 @@ You'll need macOS or Linux, plus:
 
 - [Herdr](https://github.com/herdrdev/herdr-app), with its window open: that is where the agents run. ws was tested with `herdr-app` 0.1.21 and `hc` 0.1.23. Herdr has no ready-made build for Intel Macs, and needs a desktop on Linux
 - [Claude Code](https://code.claude.com/docs), logged in (run `claude` once), or another agent CLI
-- `git` 2.31 or later with your `user.name` and `user.email` set, and [`gh`](https://cli.github.com) logged in
+- `git` 2.31 or later with your `user.name` and `user.email` set
+- [`gh`](https://cli.github.com), logged in, only for GitHub PRs
 - [Bun](https://bun.sh) 1.4 or later, only to build ws
 
 Build and install it:

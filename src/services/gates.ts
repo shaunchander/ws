@@ -29,7 +29,16 @@ const short = (sha: string | null) => sha?.slice(0, 8) ?? "none";
 type Pr = { state: string; head: string };
 // ws asks GitHub itself: a gate that took the agent's word for the merge would not be a gate.
 export const pullRequest = Effect.fnUntraced(function* (url: string) {
-  const d = JSON.parse(yield* sh("gh", "pr", "view", url, "--json", "state,headRefOid"));
+  const answer = sh("gh", "pr", "view", url, "--json", "state,headRefOid").pipe(
+    Effect.catch((e) =>
+      e.message.startsWith("cannot run gh")
+        ? fail(
+            `cannot check ${url} without gh: install it (https://cli.github.com), run gh auth login, then run this again. Only if the user agrees to skip the merge check: ws set <checkout> --pr none`,
+          )
+        : Effect.fail(e),
+    ),
+  );
+  const d = JSON.parse(yield* answer);
   return { state: d.state, head: d.headRefOid } as Pr;
 });
 
