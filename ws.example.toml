@@ -1,4 +1,4 @@
-# Example ws settings: a Codex manager and an OpenCode coder, with Claude Code for the rest.
+# Example ws settings: a Codex manager and an OpenCode coder. The rest keep their defaults.
 # Copy to ~/.ws/ws.toml, or run `ws config` to see your current settings.
 # user = "Your Name"
 # branch_prefix = "name"

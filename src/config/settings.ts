@@ -14,12 +14,21 @@ export type Settings = {
   agents: Record<Role, Agent>;
 };
 
-const MODEL = "claude-opus-5-6";
 // {model} is filled in at launch. ws adds the brief as the last argument.
-const commandOf = (role: Role) =>
-  role === "supervisor"
-    ? ["claude", "--model", "{model}"]
-    : ["claude", "--permission-mode", "auto", "--model", "{model}", "--effort", "medium"];
+const WORKER: Agent = {
+  model: "claude-opus-5-6",
+  command: ["claude", "--permission-mode", "auto", "--model", "{model}", "--effort", "medium"],
+};
+const DEFAULTS: Record<Role, Agent> = {
+  supervisor: {
+    model: "gpt-6.3-astra",
+    // prettier-ignore
+    command: ["codex", "--no-daemon", "--approve-for-me", "-m", "{model}", "-c", 'model_reasoning_effort="medium"', "-c", "features.hooks=false"],
+  },
+  manager: WORKER,
+  coder: WORKER,
+  reviewer: WORKER,
+};
 
 export const configFile = Effect.sync(() => process.env.WS_CONFIG ?? home("ws.toml"));
 
@@ -53,7 +62,7 @@ export const settings = Effect.gen(function* () {
     const a = tables[role] ?? {};
     if (!isTable(a)) return yield* bad(`agents.${role} must be a table: [agents.${role}]`);
     yield* known(a, ["model", "command"], `agents.${role} key`);
-    const { model = a.command === undefined ? MODEL : undefined, command = commandOf(role) } = a;
+    const { model = a.command === undefined ? DEFAULTS[role].model : undefined, command = DEFAULTS[role].command } = a;
     if (!isText(model)) return yield* bad(`agents.${role} needs model, as text`);
     if (!Array.isArray(command) || !command.length || !command.every(isText))
       return yield* bad(`agents.${role}.command must be a list of text, like ["claude", "--model", "{model}"]`);

@@ -12,14 +12,14 @@ Running one coding agent is easy. Running ten means remembering which one is stu
 - ✅ reviews are pinned to a commit, so new code needs a new review
 - ✅ agents never merge, you do
 - ✅ replacement agents get the brief and history they need to continue
-- ✅ Claude Code by default; Codex, OpenCode or another CLI per role
+- ✅ a Codex supervisor and Claude Code workers by default; pick the CLI and model per role
 
 ## Getting started
 
 You'll need macOS or Linux, plus:
 
 - [Herdr](https://github.com/herdrdev/herdr-app), with its window open: that is where the agents run. ws was tested with `herdr-app` 0.1.21 and `hc` 0.1.23. Herdr has no ready-made build for Intel Macs, and needs a desktop on Linux
-- [Claude Code](https://code.claude.com/docs), logged in (run `claude` once), or another agent CLI
+- [Codex](https://github.com/openai/codex) for the supervisor and [Claude Code](https://code.claude.com/docs) for the other agents, both logged in (run `codex` and `claude` once). To use only one of them, see [Configuration](#️-configuration)
 - `git` 2.31 or later with your `user.name` and `user.email` set
 - [`gh`](https://cli.github.com), logged in, only for GitHub PRs
 - [Bun](https://bun.sh) 1.4 or later, only to build ws
@@ -47,7 +47,7 @@ ws supervisor
 > Which of our services still use the old auth library? No code changes, just an answer.
 
 > [!WARNING]
-> By default, managers, coders and reviewers run Claude Code in `auto` permission mode, so they run commands without asking you each time. Change `command` in the [configuration](#️-configuration) if you want something stricter.
+> By default, managers, coders and reviewers run Claude Code in `auto` permission mode, so they run commands without asking you each time. The supervisor runs Codex with `--approve-for-me`, where an automatic review answers approval requests instead of you. Change `command` in the [configuration](#️-configuration) if you want something stricter.
 
 ### Which agents use ws?
 
@@ -133,7 +133,15 @@ command = ["claude", "--permission-mode", "auto", "--model", "{model}"]
 | `branch_prefix` | your first name in git | the start of each branch name |
 | `worktrees` | `~/.herdr/worktrees` | where checkouts go |
 | `stale_minutes` | `60` | quiet time before `ws ls` flags a workstream |
-| `[agents.<role>]` | Claude Opus 5.6 in Claude Code | `model` and `command` for the `supervisor`, `manager`, `coder` or `reviewer` |
+| `[agents.<role>]` | GPT-6.3 Astra in Codex for the supervisor, Claude Opus 5.6 in Claude Code for the rest, all at medium effort | `model` and `command` for the `supervisor`, `manager`, `coder` or `reviewer` |
+
+No Codex? Run the supervisor in Claude Code:
+
+```toml
+[agents.supervisor]
+model = "claude-opus-5-6"
+command = ["claude", "--model", "{model}"]
+```
 
 [`ws.example.toml`](ws.example.toml) sets up a Codex manager and an OpenCode coder.
 

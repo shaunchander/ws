@@ -689,7 +689,8 @@ test("ws supervisor registers an agent's terminal, and for a person also starts 
   expect(sql("select terminal from supervisor")).toEqual([{ terminal: "a" }]);
   toml(base());
   await ws("supervisor");
-  expect(machine.ran[0].slice(0, 3)).toEqual(["claude", "--model", "claude-opus-5-6"]);
+  expect(machine.ran[0][0]).toBe("codex");
+  expect(machine.ran[0].join(" ")).toContain('-m gpt-6.3-astra -c model_reasoning_effort="medium"');
   expect(await err("ask", "hi")).toContain("no live supervisor"); // b is not live here
   machine.live.add("b");
   await ws("ask", "what", "is", "up");

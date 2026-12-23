@@ -94,9 +94,9 @@ To change a setting, ask an agent: it runs `ws config`, edits the file that name
 | `branch_prefix` | the first name in `git config user.name` |
 | `worktrees` | `~/.herdr/worktrees` |
 | `stale_minutes` | 60: how long a workstream is quiet before `ws ls` flags it |
-| `[agents.<role>]` `model`, `command` | Claude Opus 5.6 in Claude Code, for `supervisor`, `manager`, `coder` and `reviewer` |
+| `[agents.<role>]` `model`, `command` | GPT-6.3 Astra in Codex for `supervisor`; Claude Opus 5.6 in Claude Code for `manager`, `coder` and `reviewer`. All at medium effort |
 
-- `command` runs with `{model}` filled in and the first message as its last argument. With `command`, `model` is required. `ws.example.toml` runs Codex managers and OpenCode coders.
+- `command` runs with `{model}` filled in and the first message as its last argument. With `command`, `model` is required. `model` alone keeps the default command, so a Claude supervisor needs both. `ws.example.toml` runs Codex managers and OpenCode coders.
 - A mistake names its key and stops the commands that need settings. It never stops a running agent.
 - **Harnesses**: `ws project set <client> <harness>` for a client's managers, and the row `workers` for every coder and reviewer. Without a row, agents follow the repo's AGENTS.md.
 - **Tools**: `~/.ws/agents.md` holds one table of tools per role, added to the briefs. Start from `agents.example.md`.
