@@ -1,6 +1,16 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { Cause, Effect, Exit, Layer } from "effect";
@@ -1650,6 +1660,9 @@ test("a Rex server that is down, or answers in another shape, never reads as eve
   machine.facts = { "block:1": { id: undefined } };
   expect((await ws("ls")).liveness).toContain("unknown");
   expect(machine.live.size).toBe(1);
+  // Only the snapshot fails: sending would still work, but might type into a shell.
+  expect((await ws("tell", "feat", "hurry")).sent_to).toBe(null);
+  expect(sent()).toEqual([]);
 });
 test("a pane left with only a shell gets no message and no second agent, but an agent's own shell is alive", async () => {
   const manager = await inRex();
@@ -1658,7 +1671,15 @@ test("a pane left with only a shell gets no message and no second agent, but an 
   expect((await ws("tell", "feat", "hurry")).sent_to).toBe(null);
   expect(sent()).toEqual([]);
   expect(await err("start", "feat", "--space", "Acme")).toContain("shows only a shell, close that pane");
-  machine.facts = { [manager]: { process: { foreground: zsh, child: login, ancestors: [claude, zsh, login] } } };
+  const git = { pid: 4, name: "git" };
+  machine.facts = { [manager]: { process: { foreground: git, child: login, ancestors: [zsh, login] } } };
+  expect((await ws("tell", "feat", "hurry")).sent_to).toBe(null); // the user's own program
+  machine.facts = {
+    [manager]: {
+      process: { foreground: zsh, child: login, ancestors: [claude, zsh, login] },
+      status: { records: [{ state: "working", app: "claude-code" }] },
+    },
+  };
   expect((await ws("tell", "feat", "hurry")).sent_to).toBe(manager);
   machine.facts = { [manager]: { process: { last_exit: { exit_code: 127 } } } }; // its program could not start
   expect((await ws("start", "feat", "--space", "Acme")).manager.terminal).toBe("block:2");
@@ -1668,6 +1689,8 @@ test("each runtime leaves the other's agents alone", async () => {
   const coder = (await ws("launch", "1", "coder", "--brief", "x")).terminal;
   machine.runtime = "rex";
   expect((await ws("ls")).attention).toEqual([]);
+  sql("insert or replace into supervisor(id,terminal,at) values(1,'t9',1)");
+  expect((await ws("doctor")).checks.find((c: any) => c.name === "supervisor").detail).toContain("leave it");
   expect(await err("start", "feat", "--space", "Acme")).toContain("run ws from there");
   await ws("set", "1", "--pr", "none");
   sql("insert into event(workstream_id,checkout_id,kind,sha,at) values(1,1,'review','x',1)");
@@ -1678,6 +1701,27 @@ test("each runtime leaves the other's agents alone", async () => {
   await ws("start", "other", "--space", "Acme");
   machine.runtime = "herdr";
   expect((await ws("ls")).workstreams[0].agents[0].live).toBe(null);
+});
+test("ws done refuses while the runtime is down, and stops a worker opened since it first looked", async () => {
+  const manager = await inRex();
+  const coder = (await ws("launch", "1", "coder", "--brief", "x")).terminal;
+  await ws("set", "1", "--pr", "none");
+  sql("insert into event(workstream_id,checkout_id,kind,sha,at) values(1,1,'review','x',1)");
+  machine.up = false;
+  expect(await err("done", "feat")).toContain("still runs (Rex did not answer");
+  expect(sql("select closed_at from workstream")).toEqual([{ closed_at: null }]);
+  machine.up = true;
+  // Missing from the first look only, as if it opened just after.
+  machine.live.delete(coder);
+  const push = machine.calls.push.bind(machine.calls);
+  let looks = 0;
+  machine.calls.push = (...c) => {
+    if (c[0].includes("-e") && !c[0].includes("--args") && ++looks === 2) machine.live.add(coder);
+    return push(...c);
+  };
+  expect((await ws("done", "feat", "--force")).still_running).toBeUndefined();
+  expect([...machine.live]).toEqual([manager]);
+  expect(machine.calls).toContainEqual(["rex", "block", "close", "-s", coder, coder]);
 });
 test("Rex reports each agent's state, and blocked when any part of it waits for a person", async () => {
   machine.runtime = "rex";
@@ -1707,6 +1751,10 @@ test("Rex calls name the session of the pane they act on, and never move the use
   await ws("tell", "feat", "hurry");
   expect(machine.calls.at(-1)!.slice(0, 4)).toEqual(["rex", "do", "-s", manager]);
   expect(sent().at(-1)).toEqual([manager, expect.stringContaining("hurry")]);
+  // The fake does not run Lua, so this only holds the order: look for a prompt, then paste, then press Enter.
+  const script = machine.calls.at(-1)!.find((a) => a.includes("block.event"))!;
+  const order = ['"blocked"', '"paste"', '"\\r"'].map((s) => script.indexOf(s));
+  expect(order.every((at, i) => at > (order[i - 1] ?? 0))).toBe(true);
 });
 test("ws uses the runtime it was called from, or else the one that is installed", async () => {
   const fake = (...names: string[]) => {
@@ -1720,8 +1768,11 @@ test("ws uses the runtime it was called from, or else the one that is installed"
   const both = fake("hc", "herdr-app", "rex"),
     onlyRex = fake("rex");
   // A server is found by its process name, so a shell of that name stands in for one.
-  const server = join(mkdtempSync(join(dir, "server-")), "rex");
-  symlinkSync("/bin/bash", server);
+  const server = (name: string) => {
+    const path = join(mkdtempSync(join(dir, "server-")), name);
+    symlinkSync("/bin/bash", path);
+    return [path, "-c", '"$@"; exit $?', "sh"];
+  };
   const chosen = async (bin: string, env: object, under: string[] = []) => {
     const p = Bun.spawn([...under, process.execPath, main, "doctor", "--json"], {
       env: { ...process.env, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, ...env },
@@ -1738,9 +1789,10 @@ test("ws uses the runtime it was called from, or else the one that is installed"
       chosen(both, { HC_TERMINAL_ID: "t1" }),
       chosen(both, {}),
       chosen(onlyRex, {}),
-      chosen(both, inside, [server, "-c", '"$@"; exit $?', "sh"]),
+      chosen(both, inside, server("rex")),
+      chosen(both, inside, server("herdr-core")),
     ]),
-  ).toEqual(["rex", "hc", "hc", "rex", "rex"]);
+  ).toEqual(["rex", "hc", "hc", "rex", "rex", "hc"]);
 });
 
 // --- Real processes and the database

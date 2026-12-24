@@ -117,9 +117,13 @@ export const doctor = Effect.gen(function* () {
       "supervisor",
       !me
         ? fail(`none: type ws supervisor in a ${ad.text.pane}`)
-        : live && live(me) !== true
-          ? fail(`${me} is not running: type ws supervisor in a ${ad.text.pane}`)
-          : Effect.succeed(me),
+        : live && live(me) === null
+          ? fail(
+              `can't tell whether ${me} is running. If it runs in another runtime, leave it: a new one here would replace it. If its pane shows only a shell, type ws supervisor there`,
+            )
+          : live && !live(me)
+            ? fail(`${me} is not running: type ws supervisor in a ${ad.text.pane}`)
+            : Effect.succeed(me),
     ),
     // Optional: without a row, agents follow the repo's AGENTS.md.
     {

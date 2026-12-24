@@ -253,13 +253,14 @@ export const done = Effect.fnUntraced(function* (ref: string, force: boolean) {
   if (!force)
     for (const { pr } of yield* currentCheckouts(w.id)) if (pr && pr !== NO_PR) prs.set(pr, yield* pullRequest(pr));
 
-  const live = yield* adapter.live,
-    me = yield* adapter.self;
   // Closing first would leave a worker running that nobody tracks.
-  const unsure = (yield* agentsOf(w.id)).find((a) => a.role !== "manager" && live?.(a.terminal) === null);
+  const before = yield* adapter.live;
+  const unsure = (yield* agentsOf(w.id)).find(
+    (a) => a.role !== "manager" && (before ? before(a.terminal) : null) === null,
+  );
   if (unsure && !force)
     yield* fail(
-      `can't tell whether ${unsure.role} ${unsure.terminal} still runs. If it runs in another runtime, run ws done from there. If its pane shows only a shell, close that pane, then retry`,
+      `can't tell whether ${unsure.role} ${unsure.terminal} still runs${before ? "" : ` (${adapter.text.down})`}. If it runs in another runtime, run ws done from there. If its pane shows only a shell, close that pane, then retry`,
     );
 
   const agents = yield* tx(
@@ -273,6 +274,8 @@ export const done = Effect.fnUntraced(function* (ref: string, force: boolean) {
   );
 
   // The workers are ws's to stop. The manager's tab is only marked: the user closes it.
+  const live = yield* adapter.live, // again: a worker may have been opened since the first look
+    me = yield* adapter.self;
   const stillRunning: string[] = [];
   for (const { role, terminal } of agents) {
     if (role === "manager" || live?.(terminal) === false) continue;

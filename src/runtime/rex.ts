@@ -62,7 +62,7 @@ for _, s in ipairs(assert(assert(rex.call("session.list")).sessions, "no session
   local tabs = {}
   for _, w in ipairs(assert(rex.call("session.view", { session_id = id })).windows or {}) do tabs[w.window_id] = w.label end
   for _, b in ipairs(assert(assert(rex.call("session.list_blocks", { session_id = id })).blocks, "no blocks field")) do
-    if b.creator_name == T then
+    if assert(b.creator_name, "no creator_name field") == T then
       local on = { session_id = id, block_id = b.block_id }
       out[#out + 1] = {
         id = b.block_id, session = id, window = b.window_id, tab = tabs[b.window_id],
@@ -111,9 +111,11 @@ const findSession = (space: string) =>
 const SHELL = /^-?(login|sh|bash|zsh|fish|dash|ash|ksh|mksh|oksh|pdksh|yash|nu)$/; // macOS runs a login shell under login
 // After a server restart an agent's pane comes back with a plain shell, and Claude Code may resume in it a moment later.
 // So a bare shell is neither alive (a message would run as commands) nor dead (a second agent could be opened).
-const alive = ({ process: p }: Block) => {
+// Anything else in a pane that began as a shell could be the user's own git or vim: there, an agent has to report itself.
+const alive = ({ process: p, status }: Block) => {
   if (p?.last_exit) return false;
   if (!p?.foreground) return null;
+  if (p.child && SHELL.test(p.child.name) && !list(status?.records).length) return null;
   return [p.foreground, ...list(p.ancestors), ...(p.child ? [p.child] : [])].every((x) => SHELL.test(x.name))
     ? null
     : true;

@@ -20,9 +20,9 @@ You talk to the supervisor. It opens a manager for each piece of work, and the m
 
 Agents run in Herdr or in Rex. ws uses the one it was called from; outside both, the one that is installed, and Herdr if both are. There is no setting.
 
-- Each agent belongs to the runtime that opened it. From the other one it is unknown: ws does not message, replace or stop it, and `ws done` refuses unless `--force`. Finish a workstream where it started.
+- Each agent belongs to the runtime that opened it. From the other one it is unknown: ws does not message, replace or stop it, and `ws done` refuses if it has workers there, unless `--force`. Finish a workstream where it started.
 - There is one supervisor, in one runtime. Messages from managers in the other one are saved but not delivered.
-- **Unknown is not dead.** Nothing is launched over an agent that ws cannot judge. In Rex that includes a pane with only a shell: after a restart Claude Code may still resume there, and a message would run as commands. If the agent is gone, close the pane.
+- **Unknown is not dead.** Nothing is launched over an agent that ws cannot judge, or sent to it. In Rex that includes a pane with only a shell: after a restart Claude Code may still resume there, and a message would run as commands. If the agent is gone, close the pane.
 - ws never types into an agent that waits at a prompt, because Enter would accept what it asks. The message is saved, and the result says it was not delivered.
 
 ## The workflow

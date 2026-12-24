@@ -267,7 +267,7 @@ Tests enforce the import rules, and that the tree above matches the files.
 | change a rule | `services/gates.ts` for gates, `services/agents.ts` for launches |
 | add a setting | `config/settings.ts`, then the Configuration table above, `docs/spec.md` and `ws.example.toml` |
 | add a column | `database/connection.ts`, as a step that is safe to repeat, and `domain/types.ts` |
-| run agents somewhere other than Herdr or Rex | a new file in `runtime/` that implements `Adapter`, and its name in `main.ts` |
+| run agents somewhere other than Herdr or Rex | a new file in `runtime/` that implements `Adapter`, its name in `main.ts`, and its addresses in the other adapters' `live` |
 
 ws uses [Effect](https://effect.website) lightly: its command line, its SQLite client and its typed errors. The only service of our own is `Adapter`; everything else is a plain function.
 
