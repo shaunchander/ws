@@ -1,10 +1,11 @@
-// What ws reads from the agent CLIs themselves, the same in every runtime.
+// Reads the agent CLIs themselves, whichever runtime they run in: a startup question on the screen, and how full Claude
+// Code's context is.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { sh } from "../lib/shell";
-import type { Usage } from "./adapter";
+import type { Usage } from "../domain/types";
+import { sh } from "./shell";
 
 const STARTUP_QUESTION =
   /hooks need review|do you trust|trust (this|the) (folder|directory|files|repository|workspace)|allow .* to run|^\S+:.*command not found|^error: unknown option|not available with|please run \/login|select login method|\[y\/n\]|press enter to continue/i;

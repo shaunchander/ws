@@ -1948,7 +1948,7 @@ test("the file tree in the README is the real one", () => {
   let folder = "";
   const listed: string[] = [];
   for (const line of tree.split("\n")) {
-    const name = line.match(/[├└]── ([\w./]+)/)?.[1];
+    const name = line.match(/[├└]── ([\w./-]+)/)?.[1];
     if (!name) continue;
     if (/^[├└]/.test(line)) folder = name.endsWith("/") ? name : "";
     if (!name.endsWith("/")) listed.push(line.startsWith("│") || line.startsWith(" ") ? folder + name : name);

@@ -1,7 +1,7 @@
 // What ws needs from the runtime agents run in. herdr.ts and rex.ts implement it, main.ts picks one, and services only see this.
 import { Context, type Effect, type Layer } from "effect";
 import type { WsError } from "../domain/errors";
-import type { AgentState, Worker } from "../domain/types";
+import type { AgentState, Usage, Worker } from "../domain/types";
 
 export class Adapter extends Context.Service<
   Adapter,
@@ -40,7 +40,6 @@ export type Runtime = {
   readonly server: string; // the process its terminals run under
   readonly installed: () => boolean;
 };
-export type Usage = { tokens: number; window: number }; // how full an agent's context is
 export type Check = { name: string; ok: boolean; detail: string };
 export type AdapterText = {
   readonly name: string;

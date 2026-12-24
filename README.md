@@ -221,8 +221,7 @@ src/
 ├── runtime/              WHERE DO AGENTS RUN?
 │   ├── adapter.ts        the interface: what ws needs from a runtime
 │   ├── herdr.ts          every hc and herdr-app call
-│   ├── rex.ts            every rex call
-│   └── claude.ts         what ws reads from the agent CLIs, in both
+│   └── rex.ts            every rex call
 ├── config/               WHAT CAN BE CHANGED?
 │   ├── settings.ts       ws.toml
 │   └── tools.ts          agents.md
@@ -231,6 +230,7 @@ src/
 │   └── errors.ts         the failures ws reports
 ├── lib/
 │   ├── shell.ts          runs a program
+│   ├── agent-cli.ts      reads the agent CLIs: startup questions, context use
 │   └── helpers.ts        small helpers
 └── tests/
     └── index.ts          every test

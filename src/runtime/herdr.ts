@@ -1,11 +1,11 @@
 // The Herdr runtime: every `hc` and `herdr-app` call, and all Herdr wording, live here.
 // A manager is the first terminal of a new Herdr tab; its workers are panes in that tab.
 import { Effect, Layer } from "effect";
-import { AGENT_STATES, type AgentState, type Worker } from "../domain/types";
+import { AGENT_STATES, type AgentState, type Worker, type Usage } from "../domain/types";
 import type { WsError } from "../domain/errors";
 import { fail, firstLine } from "../lib/helpers";
-import { Adapter, type AdapterText, type Runtime, type Usage } from "./adapter";
-import { startupQuestion, usageOfProcess } from "./claude";
+import { Adapter, type AdapterText, type Runtime } from "./adapter";
+import { startupQuestion, usageOfProcess } from "../lib/agent-cli";
 import { sh } from "../lib/shell";
 
 const text: AdapterText = {

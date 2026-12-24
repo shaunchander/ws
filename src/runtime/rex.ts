@@ -5,12 +5,12 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Effect, Layer } from "effect";
-import { AGENT_STATES, type AgentState } from "../domain/types";
+import { AGENT_STATES, type AgentState, type Usage } from "../domain/types";
 import { WsError } from "../domain/errors";
 import { fail, firstLine } from "../lib/helpers";
+import { startupQuestion, usageOfProcess } from "../lib/agent-cli";
 import { sh } from "../lib/shell";
-import { Adapter, type AdapterText, type Runtime, type Usage } from "./adapter";
-import { startupQuestion, usageOfProcess } from "./claude";
+import { Adapter, type AdapterText, type Runtime } from "./adapter";
 
 const text: AdapterText = {
   name: "Rex",
