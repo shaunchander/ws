@@ -24,7 +24,7 @@ const notify = Effect.fnUntraced(function* (terminal: string | undefined, text: 
   const adapter = yield* Adapter;
   const live = yield* adapter.live;
   const missed = { sent_to: null, warning: otherwise };
-  if (!terminal || (live && !live.has(terminal))) return missed;
+  if (!terminal || (live && live(terminal) !== true)) return missed;
   return yield* adapter.send(terminal, text).pipe(
     Effect.as({ sent_to: terminal }),
     Effect.catch(() => Effect.succeed(missed)),

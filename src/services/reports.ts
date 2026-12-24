@@ -41,7 +41,7 @@ export const ls = Effect.fnUntraced(function* (all: boolean) {
       role: a.role,
       terminal: a.terminal,
       checkout_id: a.checkout_id,
-      live: live ? live.has(a.terminal) : null,
+      live: live ? live(a.terminal) : null,
     }));
     for (const e of yield* openEscalations(w.id))
       attention.push({ kind: "escalation", ws: w.name, id: e.id, note: e.note });
@@ -117,7 +117,7 @@ export const doctor = Effect.gen(function* () {
       "supervisor",
       !me
         ? fail(`none: type ws supervisor in a ${ad.text.pane}`)
-        : live && !live.has(me)
+        : live && live(me) !== true
           ? fail(`${me} is not running: type ws supervisor in a ${ad.text.pane}`)
           : Effect.succeed(me),
     ),

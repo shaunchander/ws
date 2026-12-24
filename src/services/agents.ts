@@ -85,7 +85,12 @@ const running = Effect.fnUntraced(function* (w: Workstream, role: "manager" | Wo
   if (!agent) return null;
   if (!live)
     return yield* fail(`can't tell whether ${role} ${agent.terminal} is alive (${adapter.text.down}), then retry`);
-  return live.has(agent.terminal) ? agent.terminal : null;
+  const alive = live(agent.terminal);
+  if (alive === null)
+    return yield* fail(
+      `can't tell whether ${role} ${agent.terminal} is alive. If it runs in another runtime, run ws from there. If its pane shows only a shell, close that pane, then retry`,
+    );
+  return alive ? agent.terminal : null;
 });
 
 const oneAtATime = Effect.fnUntraced(function* <A, E, R>(job: string, launch: Effect.Effect<A, E, R>) {

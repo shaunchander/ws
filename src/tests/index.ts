@@ -1,6 +1,6 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { Cause, Effect, Exit, Layer } from "effect";
@@ -44,10 +44,11 @@ const real = (cmd: string[]): string => {
   return p.stdout.toString();
 };
 
-// One fake machine in place of lib/shell.ts: hc and herdr-app keep their state here, git is real, so the Herdr adapter and
+// One fake machine in place of lib/shell.ts: hc, herdr-app and rex keep their state here, git is real, so both adapters and
 // every rule run as they do for real. `on` lets a test step in just before a command.
 type Tab = { id: string; name: string; terminals: { terminal: string; pane: string }[] };
 const machine = {
+  runtime: "herdr" as "herdr" | "rex",
   up: true,
   live: new Set<string>(),
   facts: {} as Record<string, object>, // more of what hc says about a terminal
@@ -64,15 +65,17 @@ const machine = {
   on: (_cmd: string[]): void => {},
 };
 const open = () => {
-  const t = `t${machine.next++}`;
+  const t = `${machine.runtime === "rex" ? "block:" : "t"}${machine.next++}`;
   machine.live.add(t);
   return t;
 };
+// The terminals of the runtime in use: neither lists the other's.
+const here = () => [...machine.live].filter((t) => t.startsWith("block:") === (machine.runtime === "rex"));
 const hc = ([verb, t]: string[]): string => {
   if (!machine.up) throw new WsError({ message: "hc is down" });
   if (verb === "ls")
     return JSON.stringify({
-      terminals: [...machine.live].map((address) => ({ address, state: "live", ...machine.facts[address] })),
+      terminals: here().map((address) => ({ address, state: "live", ...machine.facts[address] })),
     });
   if (!machine.live.has(t)) throw new WsError({ message: `no terminal ${t}` });
   if (verb === "get") return JSON.stringify(machine.facts[t] ?? {});
@@ -100,6 +103,42 @@ const herdr = ([verb, command, args]: string[]): string => {
   if (command === "tab.rename") machine.tabs.find((t) => t.id === a.id)!.name = a.name;
   return "{}";
 };
+// Shapes copied from rex 1.0.1. A terminal runs claude unless machine.facts says otherwise.
+const claude = { pid: 1, name: "claude" };
+const rexFake = (args: string[]): string => {
+  if (!machine.up) throw new WsError({ message: "rex failed: Error: no Rex server is running" });
+  const after = (flag: string) => args[args.indexOf(flag) + 1];
+  const tabOf = (t: string) => machine.tabs.find((tab) => tab.terminals.some((x) => x.terminal === t));
+  const [verb, second] = args;
+  if (verb === "session") return JSON.stringify({ sessions: [{ session_id: "session:1", label: "Acme" }] });
+  if (verb === "do" && args.includes("--args")) return "";
+  if (verb === "do" && second === "-e") {
+    const blocks = here().map((id) => ({
+      id,
+      session: "session:1",
+      window: tabOf(id)?.id,
+      tab: tabOf(id)?.name,
+      process: { foreground: claude, child: claude, last_exit: null },
+      status: { records: {} },
+      ...machine.facts[id],
+    }));
+    return JSON.stringify({ blocks: blocks.length ? blocks : {} });
+  }
+  if (verb === "run") {
+    const beside = args.includes("-b") ? tabOf(after("-b")) : undefined;
+    const terminal = open();
+    const tab = beside ?? { id: `window:${terminal}`, name: "Window 1", terminals: [] };
+    if (!beside) machine.tabs.push(tab);
+    tab.terminals.push({ terminal, pane: terminal });
+    return JSON.stringify({ block_ids: [terminal], ...(!beside && { window_id: tab.id }) });
+  }
+  if (verb === "window") machine.tabs.find((t) => t.id === args[4])!.name = args[5];
+  if (verb === "block") {
+    machine.live.delete(args[4]);
+    for (const tab of machine.tabs) tab.terminals = tab.terminals.filter((x) => x.terminal !== args[4]);
+  }
+  return "";
+};
 const lift = <A>(f: () => A): Effect.Effect<A, WsError> =>
   Effect.suspend(() => {
     try {
@@ -117,6 +156,10 @@ mock.module("../lib/shell", () => ({
         machine.calls.push(cmd);
         return cmd[0] === "hc" ? hc(cmd.slice(1)) : herdr(cmd.slice(1));
       }
+      if (cmd[1] === "--autostart=false") {
+        machine.calls.push(["rex", ...cmd.slice(2)]);
+        return rexFake(cmd.slice(2));
+      }
       if (cmd[0] === "gh" && cmd[1] === "pr") {
         machine.onPr();
         return JSON.stringify({ state: machine.pr.state, headRefOid: machine.pr.head ?? head() });
@@ -128,17 +171,20 @@ mock.module("../lib/shell", () => ({
   stdin: Effect.sync(() => machine.stdin),
   attach: (...cmd: string[]) => Effect.sync(() => void machine.ran.push(cmd)),
 }));
-// Loaded after the fake is in place, so no test can reach this machine's real Herdr.
-const { HerdrLive } = await import("../runtime/herdr");
-const Runtime = Layer.effect(
+// Loaded after the fake is in place, so no test can reach this machine's real Herdr or Rex.
+const { herdr: herdrRuntime } = await import("../runtime/herdr");
+const { rexRuntime } = await import("../runtime/rex");
+// The real adapter, except for which terminal called ws and the wait for a startup question.
+const faked = Layer.effect(
   Adapter,
   Effect.gen(function* () {
-    // The real Herdr adapter, except for which terminal called ws and the wait for a startup question.
     return { ...(yield* Adapter), self: Effect.sync(() => machine.me), stuck: () => Effect.sync(() => machine.stuck) };
   }),
-).pipe(Layer.provide(HerdrLive));
+);
+const Runtime = faked.pipe(Layer.provide(herdrRuntime.layer));
+const RexRuntime = faked.pipe(Layer.provide(rexRuntime.layer));
 // DbLive opens the database once per command, as a real ws process does.
-const services = () => Layer.mergeAll(Runtime, DbLive, BunServices.layer);
+const services = () => Layer.mergeAll(machine.runtime === "rex" ? RexRuntime : Runtime, DbLive, BunServices.layer);
 const ws = async (...argv: string[]): Promise<any> => {
   const exit = await Effect.runPromiseExit(runWs(argv).pipe(Effect.provide(services())));
   if (Exit.isSuccess(exit)) return exit.value;
@@ -167,7 +213,13 @@ const sql = (q: string): any[] => {
 const toml = (s: string) => writeFileSync(process.env.WS_CONFIG!, s);
 // Never this machine's worktrees or Git name: every test starts with these settings.
 const base = () => `worktrees = ${JSON.stringify(join(dir, "worktrees"))}\nbranch_prefix = "ada"\n`;
-const sent = () => machine.calls.filter((c) => c[1] === "send").map((c) => [c[2], c[3]]);
+const sent = () =>
+  machine.calls.flatMap((c) => {
+    if (c[0] === "hc" && c[1] === "send") return [[c[2], c[3]]];
+    if (c[0] !== "rex" || !c.includes("--args")) return [];
+    const { block, text } = JSON.parse(c.at(-1)!);
+    return [[block, text]];
+  });
 
 let dir: string, repo: string, tree: string;
 const git = (...args: string[]) =>
@@ -196,7 +248,9 @@ beforeEach(() => {
   });
   toml(base());
   delete process.env.HC_TERMINAL_ID;
+  delete process.env.REX_BLOCK;
   Object.assign(machine, {
+    runtime: "herdr",
     up: true,
     live: new Set(),
     facts: {},
@@ -219,47 +273,52 @@ beforeEach(() => {
 
 // --- The workflow
 
-test("the whole workflow: start, plan, coder, reviewer, review, PR, ready, merge, done", async () => {
-  machine.me = "sup";
-  machine.live.add("sup");
-  await ws("supervisor");
-  const r = await ws(
-    "start",
-    "feat",
-    "--space",
-    "Acme",
-    "--repo",
-    repo,
-    "--goal",
-    "Ship it",
-    "--accept",
-    "a",
-    "--accept",
-    "b",
-  );
-  tree = r.checkouts[0].path;
-  expect(r).toMatchObject({
-    workstream: "feat",
-    checkouts: [{ id: 1, branch: "ada/feat" }],
-    manager: { role: "manager", terminal: "t1" },
-  });
-  machine.me = "t1";
-  writeFileSync(join(dir, "plan.md"), "do it");
-  await ws("gate", "1", "plan", "--plan", join(dir, "plan.md"));
-  expect(await ws("launch", "1", "coder", "--brief", "slice 1")).toEqual({ role: "coder", terminal: "t2" });
-  const sha = commit("slice 1");
-  expect(await ws("launch", "1", "reviewer", "--sha", sha)).toEqual({ role: "reviewer", terminal: "t3" });
-  expect(await ws("gate", "1", "review", "--sha", "HEAD")).toEqual({ checkout: 1, status: "review", sha });
-  await ws("set", "1", "--pr", PR);
-  expect(await ws("gate", "1", "ready")).toEqual({ checkout: 1, status: "ready", sha });
-  await ws("beat", "feat", "merged | done");
-  expect(await ws("done", "feat")).toEqual({ workstream: "feat", closed: true, manager_marked: true });
-  expect(sent()).toEqual([["sup", "[feat] merged | done"]]);
-  expect([...machine.live]).toEqual(["sup", "t1"]); // workers stopped; the manager's tab is the user's to close
-  expect(machine.tabs[0].name).toBe("[DONE] feat");
-  expect((await ws("ls")).workstreams).toEqual([]);
-  expect((await ws("ls", "--all")).workstreams[0].status).toBe("done");
-});
+test.each(["herdr", "rex"] as const)(
+  "the whole workflow in %s: start, plan, coder, reviewer, review, PR, ready, merge, done",
+  async (runtime) => {
+    machine.runtime = runtime;
+    const [sup, t1, t2, t3] = (runtime === "rex" ? "block:sup block:1 block:2 block:3" : "sup t1 t2 t3").split(" ");
+    machine.me = sup;
+    machine.live.add(sup);
+    await ws("supervisor");
+    const r = await ws(
+      "start",
+      "feat",
+      "--space",
+      "Acme",
+      "--repo",
+      repo,
+      "--goal",
+      "Ship it",
+      "--accept",
+      "a",
+      "--accept",
+      "b",
+    );
+    tree = r.checkouts[0].path;
+    expect(r).toMatchObject({
+      workstream: "feat",
+      checkouts: [{ id: 1, branch: "ada/feat" }],
+      manager: { role: "manager", terminal: t1 },
+    });
+    machine.me = t1;
+    writeFileSync(join(dir, "plan.md"), "do it");
+    await ws("gate", "1", "plan", "--plan", join(dir, "plan.md"));
+    expect(await ws("launch", "1", "coder", "--brief", "slice 1")).toEqual({ role: "coder", terminal: t2 });
+    const sha = commit("slice 1");
+    expect(await ws("launch", "1", "reviewer", "--sha", sha)).toEqual({ role: "reviewer", terminal: t3 });
+    expect(await ws("gate", "1", "review", "--sha", "HEAD")).toEqual({ checkout: 1, status: "review", sha });
+    await ws("set", "1", "--pr", PR);
+    expect(await ws("gate", "1", "ready")).toEqual({ checkout: 1, status: "ready", sha });
+    await ws("beat", "feat", "merged | done");
+    expect(await ws("done", "feat")).toEqual({ workstream: "feat", closed: true, manager_marked: true });
+    expect(sent()).toEqual([[sup, "[feat] merged | done"]]);
+    expect([...machine.live]).toEqual([sup, t1]); // workers stopped; the manager's tab is the user's to close
+    expect(machine.tabs[0].name).toBe("[DONE] feat");
+    expect((await ws("ls")).workstreams).toEqual([]);
+    expect((await ws("ls", "--all")).workstreams[0].status).toBe("done");
+  },
+);
 
 test("the briefs and guides agents receive", async () => {
   await ws("project", "set", "acme", "acme-process");
@@ -1572,6 +1631,118 @@ test("the Herdr adapter reads context use from the session of a terminal's proce
   }
 });
 
+// --- Rex
+
+const inRex = async () => {
+  machine.runtime = "rex";
+  return planned();
+};
+const zsh = { pid: 2, name: "zsh" },
+  login = { pid: 3, name: "login" };
+
+test("a Rex server that is down, or answers in another shape, never reads as every agent being dead", async () => {
+  await inRex();
+  machine.up = false;
+  expect((await ws("ls")).liveness).toContain("unknown (Rex did not answer");
+  expect(await err("start", "feat")).toContain("can't tell whether manager block:1 is alive");
+  expect((await ws("doctor")).checks.find((c: any) => c.name === "rex").detail).toBe("Rex: no Rex server is running");
+  machine.up = true;
+  machine.facts = { "block:1": { id: undefined } };
+  expect((await ws("ls")).liveness).toContain("unknown");
+  expect(machine.live.size).toBe(1);
+});
+test("a pane left with only a shell gets no message and no second agent, but an agent's own shell is alive", async () => {
+  const manager = await inRex();
+  machine.facts = { [manager]: { process: { foreground: zsh, child: login, ancestors: [login] } } };
+  expect((await ws("ls")).workstreams[0].agents[0].live).toBe(null);
+  expect((await ws("tell", "feat", "hurry")).sent_to).toBe(null);
+  expect(sent()).toEqual([]);
+  expect(await err("start", "feat", "--space", "Acme")).toContain("shows only a shell, close that pane");
+  machine.facts = { [manager]: { process: { foreground: zsh, child: login, ancestors: [claude, zsh, login] } } };
+  expect((await ws("tell", "feat", "hurry")).sent_to).toBe(manager);
+  machine.facts = { [manager]: { process: { last_exit: { exit_code: 127 } } } }; // its program could not start
+  expect((await ws("start", "feat", "--space", "Acme")).manager.terminal).toBe("block:2");
+});
+test("each runtime leaves the other's agents alone", async () => {
+  await planned();
+  const coder = (await ws("launch", "1", "coder", "--brief", "x")).terminal;
+  machine.runtime = "rex";
+  expect((await ws("ls")).attention).toEqual([]);
+  expect(await err("start", "feat", "--space", "Acme")).toContain("run ws from there");
+  await ws("set", "1", "--pr", "none");
+  sql("insert into event(workstream_id,checkout_id,kind,sha,at) values(1,1,'review','x',1)");
+  expect(await err("done", "feat")).toContain(`can't tell whether coder ${coder} still runs`);
+  expect(sql("select closed_at from workstream")).toEqual([{ closed_at: null }]);
+  expect((await ws("done", "feat", "--force")).still_running).toEqual([coder]);
+  expect(machine.live.has(coder)).toBe(true);
+  await ws("start", "other", "--space", "Acme");
+  machine.runtime = "herdr";
+  expect((await ws("ls")).workstreams[0].agents[0].live).toBe(null);
+});
+test("Rex reports each agent's state, and blocked when any part of it waits for a person", async () => {
+  machine.runtime = "rex";
+  const said: Record<string, object | object[]> = {
+    "block:1": [{ state: "working", app: "claude-code" }],
+    "block:2": [{ state: "working" }, { id: "startup/hooks", state: "blocked" }],
+    "block:3": [{ id: "part", state: "done" }],
+    "block:4": {},
+  };
+  machine.live = new Set(Object.keys(said));
+  machine.facts = Object.fromEntries(Object.entries(said).map(([t, records]) => [t, { status: { records } }]));
+  const read = Effect.runPromise(states.pipe(Effect.provide(RexRuntime)));
+  expect(await read).toEqual({ "block:1": "working", "block:2": "blocked" });
+});
+test("Rex calls name the session of the pane they act on, and never move the user's view", async () => {
+  const manager = await inRex();
+  const coder = (await ws("launch", "1", "coder", "--brief", "x")).terminal;
+  await ws("launch", "1", "reviewer", "--sha", "HEAD");
+  const runs = machine.calls.filter((c) => c[1] === "run");
+  expect(runs.every((c) => c.includes("--focus=false"))).toBe(true);
+  const until = (c: string[]) => c.slice(2, c.indexOf("--focus=false"));
+  expect(runs.map(until)).toEqual([
+    ["-s", "session:1"],
+    ["-s", manager, "-b", manager, "--split=right"],
+    ["-s", coder, "-b", coder, "--split=below"],
+  ]);
+  await ws("tell", "feat", "hurry");
+  expect(machine.calls.at(-1)!.slice(0, 4)).toEqual(["rex", "do", "-s", manager]);
+  expect(sent().at(-1)).toEqual([manager, expect.stringContaining("hurry")]);
+});
+test("ws uses the runtime it was called from, or else the one that is installed", async () => {
+  const fake = (...names: string[]) => {
+    const bin = mkdtempSync(join(dir, "bin-"));
+    for (const n of names) {
+      writeFileSync(join(bin, n), `#!/bin/sh\necho '{"terminals":[],"spaces":[],"blocks":{}}'\n`);
+      chmodSync(join(bin, n), 0o755);
+    }
+    return bin;
+  };
+  const both = fake("hc", "herdr-app", "rex"),
+    onlyRex = fake("rex");
+  // A server is found by its process name, so a shell of that name stands in for one.
+  const server = join(mkdtempSync(join(dir, "server-")), "rex");
+  symlinkSync("/bin/bash", server);
+  const chosen = async (bin: string, env: object, under: string[] = []) => {
+    const p = Bun.spawn([...under, process.execPath, main, "doctor", "--json"], {
+      env: { ...process.env, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, ...env },
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const { checks } = JSON.parse(await new Response(p.stdout).text());
+    return checks.map((c: any) => c.name).find((n: string) => n === "hc" || n === "rex");
+  };
+  const inside = { HC_TERMINAL_ID: "t1", REX_BLOCK: "block:1" };
+  expect(
+    await Promise.all([
+      chosen(both, { REX_BLOCK: "block:1" }),
+      chosen(both, { HC_TERMINAL_ID: "t1" }),
+      chosen(both, {}),
+      chosen(onlyRex, {}),
+      chosen(both, inside, [server, "-c", '"$@"; exit $?', "sh"]),
+    ]),
+  ).toEqual(["rex", "hc", "hc", "rex", "rex"]);
+});
+
 // --- Real processes and the database
 
 test("sh leaves a command's background children running (a hook's daemon outlives ws)", async () => {
@@ -1732,13 +1903,11 @@ test("the file tree in the README is the real one", () => {
   }
   expect(listed.sort()).toEqual([...new Bun.Glob("**/*.ts").scanSync(join(import.meta.dir, ".."))].sort());
 });
-test("only the Herdr adapter names Herdr's commands, and only main chooses it", () => {
+test("only each adapter names its runtime's commands, and only main chooses one", () => {
   const src = join(import.meta.dir, "..");
-  const files = [...new Bun.Glob("**/*.ts").scanSync(src)].filter(
-    (f) => !f.startsWith("tests") && f !== "runtime/herdr.ts",
-  );
-  expect(
-    files.filter((f) => /["'`]hc["'` ]|herdr-app|HC_TERMINAL_ID/.test(readFileSync(join(src, f), "utf8"))),
-  ).toEqual([]);
-  expect(files.filter((f) => readFileSync(join(src, f), "utf8").includes('/herdr"'))).toEqual(["main.ts"]);
+  const files = [...new Bun.Glob("**/*.ts").scanSync(src)].filter((f) => !f.startsWith("tests"));
+  const naming = (words: RegExp) => files.filter((f) => words.test(readFileSync(join(src, f), "utf8")));
+  expect(naming(/["'`]hc["'` ]|herdr-app|HC_TERMINAL_ID/)).toEqual(["runtime/herdr.ts"]);
+  expect(naming(/["'`]rex["'` ]|REX_BLOCK/)).toEqual(["runtime/rex.ts"]);
+  expect(naming(/from "[^"]*\/(herdr|rex)"/)).toEqual(["main.ts"]);
 });

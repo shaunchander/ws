@@ -253,6 +253,15 @@ export const done = Effect.fnUntraced(function* (ref: string, force: boolean) {
   if (!force)
     for (const { pr } of yield* currentCheckouts(w.id)) if (pr && pr !== NO_PR) prs.set(pr, yield* pullRequest(pr));
 
+  const live = yield* adapter.live,
+    me = yield* adapter.self;
+  // Closing first would leave a worker running that nobody tracks.
+  const unsure = (yield* agentsOf(w.id)).find((a) => a.role !== "manager" && live?.(a.terminal) === null);
+  if (unsure && !force)
+    yield* fail(
+      `can't tell whether ${unsure.role} ${unsure.terminal} still runs. If it runs in another runtime, run ws done from there. If its pane shows only a shell, close that pane, then retry`,
+    );
+
   const agents = yield* tx(
     Effect.gen(function* () {
       yield* openWorkstream(w.id);
@@ -264,13 +273,11 @@ export const done = Effect.fnUntraced(function* (ref: string, force: boolean) {
   );
 
   // The workers are ws's to stop. The manager's tab is only marked: the user closes it.
-  const live = yield* adapter.live,
-    me = yield* adapter.self;
   const stillRunning: string[] = [];
   for (const { role, terminal } of agents) {
-    if (role === "manager" || (live && !live.has(terminal))) continue;
+    if (role === "manager" || live?.(terminal) === false) continue;
     // Never the caller, and nothing when it is unknown what runs.
-    if (terminal === me || !live || !(yield* adapter.stop(terminal))) stillRunning.push(terminal);
+    if (terminal === me || !live?.(terminal) || !(yield* adapter.stop(terminal))) stillRunning.push(terminal);
   }
   const manager = agents.find((a) => a.role === "manager")?.terminal;
   const marked = manager ? yield* adapter.markDone(manager, w.name) : false;
@@ -290,7 +297,7 @@ export const show = Effect.fnUntraced(function* (ref: string, all: boolean) {
   for (const co of yield* checkoutsOf(w.id)) checkouts.push({ ...co, status: yield* statusOf(co.id) });
   const agents = (yield* all ? everyAgentOf(w.id) : agentsOf(w.id)).map((a) => ({
     ...a,
-    live: a.ended_at ? false : live ? live.has(a.terminal) : null,
+    live: a.ended_at ? false : live ? live(a.terminal) : null,
   }));
   const current = new Set((yield* currentCheckouts(w.id)).map((c) => c.id));
   const status = overall(
