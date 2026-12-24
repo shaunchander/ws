@@ -32,7 +32,3 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Tests
 
 The tests run the real CLI, services, database and Herdr adapter over one fake `machine` that replaces `src/lib/shell.ts`; Git is real. `ws(...)` runs a command, `err(...)` returns its error message, and `machine.on` steps in just before an outside command. Briefs are snapshots: a changed snapshot is changed agent behavior, so say why in the commit.
-
-## reviews/
-
-`reviews/REVIEW-N.md` are external audits of older versions. Their file and line references are out of date.
