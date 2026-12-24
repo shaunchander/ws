@@ -24,7 +24,7 @@ const notify = Effect.fnUntraced(function* (terminal: string | undefined, text: 
   const adapter = yield* Adapter;
   const live = yield* adapter.live;
   const missed = { sent_to: null, warning: otherwise };
-  if (!terminal || (live && !live.has(terminal))) return missed;
+  if (!terminal || live?.(terminal) !== true) return missed; // unknown may be a shell, where a message runs as commands
   return yield* adapter.send(terminal, text).pipe(
     Effect.as({ sent_to: terminal }),
     Effect.catch(() => Effect.succeed(missed)),
@@ -39,7 +39,7 @@ export const beat = Effect.fnUntraced(function* (ref: string, message: string) {
   const sent = yield* notify(
     yield* supervisor,
     `[${w.name}] ${message}`,
-    "recorded, but not delivered: no supervisor is running, or it is waiting at a prompt",
+    "recorded, but not delivered: no supervisor is running, or it is waiting at a prompt, or ws cannot tell (ws doctor)",
   );
   return { beat: true, ...sent };
 });
@@ -65,7 +65,7 @@ export const escalate = Effect.fnUntraced(function* (ref: string, question: stri
   const sent = yield* notify(
     yield* supervisor,
     `[${w.name}] ESCALATION #${id}: ${question}`,
-    "recorded and shown in ws ls, but not delivered: no supervisor is running, or it is waiting at a prompt. Tell the user directly",
+    "recorded and shown in ws ls, but not delivered: no supervisor is running, or it is waiting at a prompt, or ws cannot tell (ws doctor). Tell the user directly",
   );
   return { escalation: id, ...sent };
 });
@@ -123,7 +123,10 @@ export const resolveEscalation = Effect.fnUntraced(function* (id: string, answer
 export const ask = Effect.fnUntraced(function* (words: string) {
   const { text } = yield* Adapter;
   const sent = yield* notify(yield* supervisor, `[from the user] ${words}`, "");
-  if (!sent.sent_to) yield* fail(`no live supervisor: type ws supervisor in a ${text.pane} first`);
+  if (!sent.sent_to)
+    yield* fail(
+      `no live supervisor that ws can reach: ws doctor says why. If none is running, type ws supervisor in a ${text.pane}`,
+    );
   return sent;
 });
 

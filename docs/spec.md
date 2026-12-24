@@ -16,6 +16,15 @@ You talk to the supervisor. It opens a manager for each piece of work, and the m
 - **Agents are disposable; the workstream remembers.** Every gate, beat, brief, report, answer and steer is saved as it happens, so a new agent picks up where the last one stopped, minutes or months later.
 - **SQLite says what should exist; the runtime says what runs.** `ws ls` reports the difference.
 
+## The runtime
+
+Agents run in Herdr or in Rex. ws uses the one it was called from; outside both, the one that is installed, and Herdr if both are. There is no setting.
+
+- Each agent belongs to the runtime that opened it. From the other one it is unknown: ws does not message, replace or stop it, and `ws done` refuses if it has workers there, unless `--force`. Finish a workstream where it started.
+- There is one supervisor, in one runtime. Messages from managers in the other one are saved but not delivered.
+- **Unknown is not dead.** Nothing is launched over an agent that ws cannot judge, or sent to it. In Rex that includes a pane with only a shell: after a restart Claude Code may still resume there, and a message would run as commands. If the agent is gone, close the pane.
+- ws never types into an agent that waits at a prompt, because Enter would accept what it asks. The message is saved, and the result says it was not delivered.
+
 ## The workflow
 
 `plan → review → ready → done`, per checkout, recorded with `ws gate`.
@@ -47,7 +56,7 @@ You talk to the supervisor. It opens a manager for each piece of work, and the m
 | Coder, reviewer | `ws report` |
 | Anyone | `ws guide`, `ws show`, `ws ask`, `ws web` |
 
-- `ws start <name>` creates a workstream, a worktree per `--repo`, and its manager in the Herdr space `--space` names. Only the name and the space are needed. Run it again to add a repo, to fill in a field that was left out, or to relaunch a dead manager, which gets the same brief plus where the work stands. A field that is set does not change: use `ws tell`.
+- `ws start <name>` creates a workstream, a worktree per `--repo`, and its manager in the Herdr space or Rex session `--space` names. Only the name and the space are needed. Run it again to add a repo, to fill in a field that was left out, or to relaunch a dead manager, which gets the same brief plus where the work stands. A field that is set does not change: use `ws tell`.
 - `ws reopen <name> "<why>" --repo <path>` takes up finished work, such as a bug found a week later. It needs the path of each repo the fix changes, unless the work never had one, and makes a new checkout and branch there (`feat-2`), because the old PR is merged and its worktree may be gone. Old checkouts stay as history: only the new ones go through the gates and `ws done`. The new manager's brief has the reason, the old PRs and the latest beats.
 - `ws report <checkout> <coder|reviewer>` reads a worker's report from stdin, saves it and sends it to the manager. A new manager's brief has each worker's last report since the plan, and any brief nobody reported on yet. A new reviewer's brief has the last review.
 - `ws guide supervisor`, `ws guide manager <workstream>` and `ws guide slice` print how each role works.
@@ -72,12 +81,12 @@ You talk to the supervisor. It opens a manager for each piece of work, and the m
   - Needs you: blocked on a person. A workstream also says this when it has an open question.
   - Hit an error: the runtime reports an error.
   - Stopped: ws expects it, but it no longer runs.
-  - Unknown: its state could not be read.
+  - Unknown: its state could not be read, or it runs in the other runtime.
 - **A workstream's card** has its phase, open questions, the manager's last update as what is true now and what is next, its goal and its repos. The phase is the work after the last gate passed: `new` is Plan, `plan` is Build, `review` is Publish, `ready` is Merge. ws does not record building and reviewing apart. A workstream with no repo has no phase.
 - **A worker's card** has the brief it is working from and its last report, split into parts where the text has the shape `ws guide slice` gives. Text in another shape is also shown whole. History has the full text of both.
 - **Context use** is shown for Claude Code agents on this machine only. The window comes from the model: 200k for older ones until a session passes that, 1M for the rest. It turns red at 75% of a 200k window, and at 300k on 1M, because Claude Code compacts near 400k by default. ws cannot see a custom auto-compact window.
 - **Actions**, below the chosen workstream: answer a question, give the manager an order, revive a stopped manager or wind the workstream down, the same as `ws resolve`, `ws tell` and `ws start`. Winding down tells the manager to finish up and run `ws done`. It never closes anything itself, so unfinished work comes back as a question.
-  - **Jump in** shows the chosen agent in Herdr, or the manager when a workstream is chosen, and raises its window, to watch and steer it there.
+  - **Jump in** shows the chosen agent in Herdr or Rex, or the manager when a workstream is chosen, and raises its window, to watch and steer it there.
   - **New** starts a workstream, as `ws start` does. Only the name and the space are needed.
   - Those are all the actions there are. Each must come from the page itself: other websites and frames are refused. A program on this machine could still fake one. One of yours could run `ws` anyway, but so could another person's on a shared machine: do not run `ws web` there.
 - **History** holds everything `ws show <workstream> --all --json` prints.

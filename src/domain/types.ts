@@ -13,6 +13,7 @@ export type Status = "new" | Gate;
 // What an agent is doing: done means its turn ended and nobody has looked yet; blocked means it waits for a person.
 export const AGENT_STATES = ["working", "idle", "done", "blocked", "error"] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
+export type Usage = { tokens: number; window: number }; // how full an agent's context is
 
 export const NO_PR = "none"; // ws set <checkout> --pr none: nothing ships (research, a report)
 export const WORKERS = "workers"; // the project row whose harness every coder and reviewer uses

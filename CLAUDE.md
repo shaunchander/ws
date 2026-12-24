@@ -15,14 +15,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Rules
 
-- **Keep it basic.** One workflow, one runtime, plain code. Add no command, flag, setting or layer without a present need, and prefer telling the caller what to do over recovering automatically.
+- **Keep it basic.** One workflow, plain code, and one runtime at a time. Add no command, flag, setting or layer without a present need, and prefer telling the caller what to do over recovering automatically.
 - **File tree**: a new source file goes in the folder whose question it answers, and in the README tree; a test compares them.
 - **Effect, lightly**: use its CLI, its SQL client (`sql` templates, in `src/database/` only) and typed errors. `Adapter` is the only service of our own: everything else is a plain function. Imports only go down the line in README "Boundaries"; a test enforces it.
-- **The adapter owns the runtime**: only `src/runtime/herdr.ts` names `hc`, `herdr-app` or `HC_TERMINAL_ID`. `Adapter` methods are intents, not runtime calls.
+- **The adapter owns the runtime**: only `src/runtime/herdr.ts` names `hc`, `herdr-app` or `HC_TERMINAL_ID`, and only `src/runtime/rex.ts` names `rex` or `REX_BLOCK`. `main.ts` picks one. `Adapter` methods are intents, not runtime calls.
 - **Errors**: fail with `fail("…")`, a `WsError` printed as `ws: <message>` with exit 1. Say what to do next. Anything else is a bug and crashes.
 - **Messages** are saved, then sent once. There is no queue and no retry: the result tells the caller what to do instead.
 - **Agents are disposable.** What the next agent needs must be saved as an event and reach its brief, never live only in a terminal.
-- **Liveness** is never stored. `Adapter.live` is `null` when unknown, which must stop destructive actions and never count as dead.
+- **Liveness** is never stored. `Adapter.live` is `null` when the runtime does not answer, and answers `null` for one terminal it cannot judge. Both must stop destructive actions and never count as dead.
 - **GitHub is asked before a write transaction**, and what may have changed meanwhile is checked again inside it.
 - **Launches** hold a row in `launching`, so two commands cannot open the same agent, and cannot be stopped between opening an agent and recording it.
 - **Schema changes** are additive and safe to repeat, in `src/database/connection.ts`: real databases exist.
@@ -31,4 +31,4 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Tests
 
-The tests run the real CLI, services, database and Herdr adapter over one fake `machine` that replaces `src/lib/shell.ts`; Git is real. `ws(...)` runs a command, `err(...)` returns its error message, and `machine.on` steps in just before an outside command. Briefs are snapshots: a changed snapshot is changed agent behavior, so say why in the commit.
+The tests run the real CLI, services, database and both adapters over one fake `machine` that replaces `src/lib/shell.ts`; Git is real. `ws(...)` runs a command, `err(...)` returns its error message, and `machine.on` steps in just before an outside command. Briefs are snapshots: a changed snapshot is changed agent behavior, so say why in the commit.

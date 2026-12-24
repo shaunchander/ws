@@ -18,7 +18,9 @@ Running one coding agent is easy. Running ten means remembering which one is stu
 
 You'll need macOS or Linux, plus:
 
-- [Herdr](https://github.com/herdrdev/herdr-app), with its window open: that is where the agents run. ws was tested with `herdr-app` 0.1.21 and `hc` 0.1.23. Herdr has no ready-made build for Intel Macs, and needs a desktop on Linux
+- Herdr or Rex, with its window open: that is where the agents run. You need only one
+  - [Herdr](https://github.com/herdrdev/herdr-app): ws was tested with `herdr-app` 0.1.21 and `hc` 0.1.23. It has no ready-made build for Intel Macs, and needs a desktop on Linux
+  - [Rex](https://www.superlogical.com/rex): ws was tested with Rex 1.0.1 on a Mac. For the dashboard's **Jump in**, turn on Remote Control in its Settings under General
 - [Codex](https://github.com/openai/codex) for the supervisor and [Claude Code](https://code.claude.com/docs) for the other agents, both logged in (run `codex` and `claude` once). To use only one of them, see [Configuration](#️-configuration)
 - `git` 2.31 or later with your `user.name` and `user.email` set
 - [`gh`](https://cli.github.com), logged in, only for GitHub PRs
@@ -34,7 +36,7 @@ dist/install.sh
 
 This puts `ws` in `~/.local/bin` and lists anything your machine is missing. `FAIL supervisor` is normal until you start one. If it says `ws` is not on your PATH, add `~/.local/bin` to it. Run `ws doctor` to check again.
 
-Then open a Herdr pane and start your supervisor:
+Then open a Herdr or Rex pane and start your supervisor:
 
 ```bash
 ws supervisor
@@ -53,11 +55,17 @@ ws supervisor
 
 Only the ones you ask to. Installing `ws` adds one command and changes nothing about your other agents.
 
-- **Start a supervisor:** run `ws supervisor` in a Herdr pane. It opens the agent and tells it its role.
-- **Use an agent that's already open in a Herdr pane:** tell it "You are the supervisor. Run `ws guide supervisor` and follow it."
+- **Start a supervisor:** run `ws supervisor` in a Herdr or Rex pane. It opens the agent and tells it its role.
+- **Use an agent that's already open in a pane:** tell it "You are the supervisor. Run `ws guide supervisor` and follow it."
 - **Managers, coders and reviewers:** `ws` opens these itself and gives each one its instructions.
 
 Use one supervisor at a time. Messages go to the last one registered.
+
+### Herdr and Rex on one machine
+
+ws uses the one whose pane you call it from. Outside both, such as `ws web` in another terminal, it uses the one that is installed, or Herdr if both are. In Rex, a "space" is a session: name one with `--space`.
+
+Finish each workstream where it started. From the other one, its agents show as unknown, and ws will not message, replace or stop them. To see Rex agents on the dashboard when you have both, run `ws web --stop`, then `ws web` in a Rex pane.
 
 ## 📘 Documentation
 
@@ -67,7 +75,7 @@ Use one supervisor at a time. Messages go to the last one registered.
 you → supervisor → one manager per workstream → one coder and one reviewer per checkout
 ```
 
-- **Workstream:** one outcome, with one manager. It only needs a name and a Herdr space. Repos, PRs, tickets and goals are optional and can be added later.
+- **Workstream:** one outcome, with one manager. It only needs a name and a Herdr space or Rex session. Repos, PRs, tickets and goals are optional and can be added later.
 - **Checkout:** one branch of one repo, in its own git worktree.
 
 Each checkout moves through four steps:
@@ -162,6 +170,7 @@ Your data stays where it is, and running agents keep working.
 
 - **`ws doctor` first.** It checks every tool ws needs and says how to fix what is missing.
 - **A new agent just sits there.** Look in its pane. Claude Code may be asking whether to trust a new folder, or asking you to log in.
+- **ws can't tell whether an agent is alive.** After Rex restarts, a pane can come back with only a shell. If the agent does not return, close that pane and retry.
 - **`command not found` in a pane, but not in your terminal.** Herdr reads your PATH from your login shell, so set it in `~/.zprofile` and not only in `~/.zshrc`. Then run `hc server restart --fresh` in a terminal outside Herdr. Running agents stay alive.
 - **Agents ask before every command.** Your Claude plan, model or organization may not allow `auto` permission mode.
 - **A new branch starts from the wrong place.** It starts from whatever the repo has checked out. Tell the supervisor which branch to start from.
@@ -185,7 +194,7 @@ Each folder answers one question, listed top down.
 
 ```
 src/
-├── main.ts               starts ws: picks Herdr and SQLite, runs one command
+├── main.ts               starts ws: picks Herdr or Rex, and SQLite, runs one command
 ├── cli/                  WHAT CAN I TYPE?
 │   ├── commands.ts       every command: its arguments, its help, the service it calls
 │   └── output.ts         how a result prints
@@ -211,7 +220,8 @@ src/
 │   └── models.ts         every query
 ├── runtime/              WHERE DO AGENTS RUN?
 │   ├── adapter.ts        the interface: what ws needs from a runtime
-│   └── herdr.ts          the only implementation: every hc and herdr-app call
+│   ├── herdr.ts          every hc and herdr-app call
+│   └── rex.ts            every rex call
 ├── config/               WHAT CAN BE CHANGED?
 │   ├── settings.ts       ws.toml
 │   └── tools.ts          agents.md
@@ -220,6 +230,7 @@ src/
 │   └── errors.ts         the failures ws reports
 ├── lib/
 │   ├── shell.ts          runs a program
+│   ├── agent-cli.ts      reads the agent CLIs: startup questions, context use
 │   └── helpers.ts        small helpers
 └── tests/
     └── index.ts          every test
@@ -256,7 +267,7 @@ Tests enforce the import rules, and that the tree above matches the files.
 | change a rule | `services/gates.ts` for gates, `services/agents.ts` for launches |
 | add a setting | `config/settings.ts`, then the Configuration table above, `docs/spec.md` and `ws.example.toml` |
 | add a column | `database/connection.ts`, as a step that is safe to repeat, and `domain/types.ts` |
-| run agents somewhere other than Herdr | a new file in `runtime/` that implements `Adapter`, and one line in `main.ts` |
+| run agents somewhere other than Herdr or Rex | a new file in `runtime/` that implements `Adapter`, its name in `main.ts`, and its addresses in the other adapters' `live` |
 
 ws uses [Effect](https://effect.website) lightly: its command line, its SQLite client and its typed errors. The only service of our own is `Adapter`; everything else is a plain function.
 

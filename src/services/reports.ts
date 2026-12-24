@@ -41,7 +41,7 @@ export const ls = Effect.fnUntraced(function* (all: boolean) {
       role: a.role,
       terminal: a.terminal,
       checkout_id: a.checkout_id,
-      live: live ? live.has(a.terminal) : null,
+      live: live ? live(a.terminal) : null,
     }));
     for (const e of yield* openEscalations(w.id))
       attention.push({ kind: "escalation", ws: w.name, id: e.id, note: e.note });
@@ -117,9 +117,13 @@ export const doctor = Effect.gen(function* () {
       "supervisor",
       !me
         ? fail(`none: type ws supervisor in a ${ad.text.pane}`)
-        : live && !live.has(me)
-          ? fail(`${me} is not running: type ws supervisor in a ${ad.text.pane}`)
-          : Effect.succeed(me),
+        : live && live(me) === null
+          ? fail(
+              `can't tell whether ${me} is running. If it runs in another runtime, leave it: a new one here would replace it. If its pane shows only a shell, type ws supervisor there`,
+            )
+          : live && !live(me)
+            ? fail(`${me} is not running: type ws supervisor in a ${ad.text.pane}`)
+            : Effect.succeed(me),
     ),
     // Optional: without a row, agents follow the repo's AGENTS.md.
     {
